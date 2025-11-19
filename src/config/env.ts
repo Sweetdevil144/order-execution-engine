@@ -9,6 +9,15 @@ const envSchema = z.object({
   REDIS_PORT: z.string().transform(Number).default(6379),
   PORT: z.string().transform(Number).default(3000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  EXECUTION_MODE: z.enum(['mock', 'devnet', 'mainnet']).default('devnet'),
+  SOLANA_CLUSTER: z.enum(['devnet', 'mainnet']).default('devnet'),
+  SOLANA_RPC_URL: z.string().default('https://api.devnet.solana.com/'),
+  SOLANA_WALLET_ADDRESS: z.string(),
+  SOLANA_WALLET_PRIVATE_KEY: z.string(),
+  RAYDIUM_POOL_ID_SOL_USDC: z.string(),
+  METEORA_POOL_PUBKEY_SOL_USDC: z.string(),
+  USDC_MINT: z.string(),
+  WSOL_MINT: z.string(),
 });
 
 const vars = envSchema.safeParse(process.env);
@@ -28,6 +37,16 @@ export const config = {
   },
   server: {
     port: vars.data.PORT,
+  },
+  solanaConfigs : {
+    cluster: vars.data.SOLANA_CLUSTER,
+    rpcUrl: vars.data.SOLANA_RPC_URL,
+    walletAddress: vars.data.SOLANA_WALLET_ADDRESS,
+    walletPrivateKey: vars.data.SOLANA_WALLET_PRIVATE_KEY,
+    raydiumPoolIdSolUsdc: vars.data.RAYDIUM_POOL_ID_SOL_USDC,
+    meteoraPoolPubkeySolUsdc: vars.data.METEORA_POOL_PUBKEY_SOL_USDC,
+    usdcMint: vars.data.USDC_MINT,
+    wsolMint: vars.data.WSOL_MINT,
   },
   env: vars.data.NODE_ENV,
 };
