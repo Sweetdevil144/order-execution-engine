@@ -164,7 +164,7 @@ WSOL_MINT=So11111111111111111111111111111111111111112
 ```json
 {
   "id": "uuid-here",
-  "status": "FILLED",
+  "status": "CONFIRMED",
   "tokenIn": "SOL",
   "tokenOut": "USDC",
   "amount": 10,
@@ -207,8 +207,8 @@ WSOL_MINT=So11111111111111111111111111111111111111112
 1. **PENDING**: Order created and added to queue (DB `status=PENDING`, WebSocket `stage='pending'`)
 2. **ROUTING**: Fetching quotes from Raydium and Meteora (DB `ROUTING`, `stage='routing'`)
 3. **BUILDING**: Selecting best DEX and building transaction (DB `BUILDING`, `stage='building'`)
-4. **SUBMITTED**: Transaction sent to the network (DB `BUILDING`, `stage='submitted'`)
-5. **CONFIRMED / FILLED**: Transaction confirmed (DB `FILLED`, `stage='confirmed'`, includes `txHash`)
+4. **SUBMITTED**: Transaction sent to the network (DB `SUBMITTED`, `stage='submitted'`)
+5. **CONFIRMED**: Transaction confirmed (DB `CONFIRMED`, `stage='confirmed'`, includes `txHash`)
 6. **FAILED**: Any failure (DB `FAILED`, `stage='failed'`, includes error message)
 
 The canonical lifecycle required by the assignment (pending → routing → building → submitted → confirmed/failed) is always carried in the WebSocket `data.stage` field, even if the DB enum is coarser.
@@ -238,10 +238,11 @@ For the demo, there is a minimal React UI in `frontend/index.html`:
   - API base URL (defaults to `http://localhost:3000`).
   - `tokenIn` / `tokenOut` (e.g. `SOL` → `USDC`).
   - `amount`.
+  - `slippageBps` (basis points, e.g. `100` = 1%).
 - It:
   - Calls `POST /api/orders/execute`.
   - Opens a WebSocket connection to `/api/orders/execute?orderId={id}`.
-  - Streams and displays lifecycle events: stage, DB status, selected DEX, and final `txHash`.
+  - Streams and displays lifecycle events: stage, DB status, selected DEX, error (if any), and final `txHash`.
 
 To use it:
 
@@ -296,12 +297,12 @@ This engine currently implements a **market order** flow: orders are executed im
 
 - I explicitly model the assignment’s lifecycle:
   - `pending` → `routing` → `building` → `submitted` → `confirmed` / `failed`.
-- Database enums are a bit coarser (`PENDING`, `ROUTING`, `BUILDING`, `FILLED`, `FAILED`), so I treat the WebSocket `data.stage` as the **canonical lifecycle**:
+- Database enums are (`PENDING`, `ROUTING`, `BUILDING`, `SUBMITTED`, `CONFIRMED`, `FAILED`), while I still treat the WebSocket `data.stage` as the **canonical lifecycle**:
   - `status=PENDING`, `stage='pending'` when the order is created.
   - `status=ROUTING`, `stage='routing'` while quotes are being fetched.
   - `status=BUILDING`, `stage='building'` while I select the best route and build the swap transaction.
-  - `status=BUILDING`, `stage='submitted'` right after the transaction is sent.
-  - `status=FILLED`, `stage='confirmed'` once the transaction is confirmed (includes `txHash` and `dex`).
+  - `status=SUBMITTED`, `stage='submitted'` right after the transaction is sent and we have a `txHash`.
+  - `status=CONFIRMED`, `stage='confirmed'` once the transaction is confirmed (includes `txHash` and `dex`).
   - `status=FAILED`, `stage='failed'` on any unrecoverable error, with a human-readable error string.
 
 ### Error handling and failure visibility

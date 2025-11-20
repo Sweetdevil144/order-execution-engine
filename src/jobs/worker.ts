@@ -25,89 +25,115 @@ if (config.executionMode === "mock") {
  * Process order execution jobs
  */
 async function processOrderJob(job: Job<OrderJobData>): Promise<void> {
-  const { orderId, tokenIn, tokenOut, amount } = job.data;
+  const { orderId, tokenIn, tokenOut, amount, slippageBps } = job.data;
 
   logger.info({ orderId, jobId: job.id }, "Processing order job");
 
   try {
-    await prisma.order.update({
-      where: { id: orderId },
-      data: { status: OrderStatus.ROUTING },
-    });
-    await publishOrderUpdate(orderId, OrderStatus.ROUTING, {
-      stage: "routing",
-    });
-    logger.info({ orderId }, "Order status updated to ROUTING");
-
     const orderPayload: BasicOrder = {
       id: orderId,
       tokenIn,
       tokenOut,
       amount,
       side: "sell",
-      slippageBps: 100,
+      slippageBps,
       userWallet: config.solanaConfigs.walletAddress,
     };
 
-    const quotes = await dexRouter.getQuotes(orderPayload);
+    const quotesPromise = dexRouter.getQuotes(orderPayload);
+
+    const dbUpdateStatus = (async () => {
+      await prisma.order.update({
+        where: { id: orderId },
+        data: { status: OrderStatus.ROUTING },
+      });
+      await publishOrderUpdate(orderId, OrderStatus.ROUTING, {
+        stage: "routing",
+      });
+      logger.info({ orderId }, "Order status updated to ROUTING");
+    })();
+
+    const quotes = await quotesPromise;
     logger.info({ orderId, quotes }, "Received quotes from DEXs");
 
     const decision = selectBestDex(orderPayload, quotes);
     logger.info({ orderId, selectedDex: decision.dex }, "Selected best DEX");
 
-    await prisma.order.update({
-      where: { id: orderId },
-      data: { status: OrderStatus.BUILDING },
-    });
-    await publishOrderUpdate(orderId, OrderStatus.BUILDING, {
-      quotes,
-      selectedDex: decision.dex,
-      stage: "building",
-    });
-    logger.info({ orderId }, "Order status updated to BUILDING");
+    const executionPromise = dexRouter.executeSwap(decision);
 
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-    });
+    const orderUpdateStatus = (async () => {
+      await prisma.order.update({
+        where: { id: orderId },
+        data: { status: OrderStatus.BUILDING },
+      });
+      await publishOrderUpdate(orderId, OrderStatus.BUILDING, {
+        quotes,
+        selectedDex: decision.dex,
+        stage: "building",
+      });
+      logger.info({ orderId }, "Order status updated to BUILDING");
+    })();
 
-    if (!order) {
-      throw new Error(`Order ${orderId} not found`);
-    }
+    const execution = await executionPromise;
 
-    const execution = await dexRouter.executeSwap(decision);
+    await Promise.all([dbUpdateStatus, orderUpdateStatus]);
 
-    await publishOrderUpdate(orderId, OrderStatus.BUILDING, {
-      dex: execution.dex,
-      stage: "submitted",
-    });
-
-    // Update status to FILLED
     await prisma.order.update({
       where: { id: orderId },
       data: {
-        status: OrderStatus.FILLED,
+        status: OrderStatus.SUBMITTED,
+        selectedDex: execution.dex,
+        executionPrice: execution.executionPrice,
         txHash: execution.txHash,
-      },
+        retryCount: job.attemptsMade,
+        failureReason: null,
+      } as any,
     });
-    await publishOrderUpdate(orderId, OrderStatus.FILLED, {
+
+    await publishOrderUpdate(orderId, OrderStatus.SUBMITTED, {
+      dex: execution.dex,
+      txHash: execution.txHash,
+      stage: "submitted",
+    });
+
+    await prisma.order.update({
+      where: { id: orderId },
+      data: {
+        status: OrderStatus.CONFIRMED,
+      } as any,
+    });
+    await publishOrderUpdate(orderId, OrderStatus.CONFIRMED, {
       dex: execution.dex,
       txHash: execution.txHash,
       stage: "confirmed",
     });
-    logger.info({ orderId, txHash: execution.txHash }, "Order executed successfully");
+    logger.info(
+      { orderId, txHash: execution.txHash },
+      "Order executed successfully"
+    );
   } catch (error) {
-    // Error handling: Update status to FAILED
     logger.error({ error, orderId }, "Order execution failed");
 
-    await prisma.order.update({
-      where: { id: orderId },
-      data: { status: OrderStatus.FAILED },
-    });
-    await publishOrderUpdate(orderId, OrderStatus.FAILED, {
-      error: error instanceof Error ? error.message : "Unknown error",
-    });
+    const attempts = job.opts.attempts ?? 1;
+    const isFinalAttempt = job.attemptsMade >= attempts;
+    const message = error instanceof Error ? error.message : "Unknown error";
 
-    throw error; // Re-throw to mark job as failed
+    if (isFinalAttempt) {
+      await prisma.order.update({
+        where: { id: orderId },
+        data: {
+          status: OrderStatus.FAILED,
+          failureReason: message,
+          retryCount: job.attemptsMade,
+        } as any,
+      });
+      await publishOrderUpdate(orderId, OrderStatus.FAILED, {
+        error: message,
+        stage: "failed",
+      });
+    }
+
+    throw error;
   }
 }
 
@@ -117,10 +143,10 @@ async function processOrderJob(job: Job<OrderJobData>): Promise<void> {
 export function createWorker(): Worker<OrderJobData> {
   const worker = new Worker<OrderJobData>("execution-queue", processOrderJob, {
     connection: redis,
-    concurrency: 10, // Process up to 10 jobs concurrently
+    concurrency: 20,
     limiter: {
-      max: 100, // Max 100 jobs
-      duration: 60000, // Per 60 seconds (1 minute)
+      max: 500,
+      duration: 1000,
     },
   });
 

@@ -8,6 +8,12 @@ export const ExecuteOrderSchema = z.object({
   tokenIn: z.string().min(1, "Token In is required"),
   tokenOut: z.string().min(1, "Token Out is required"),
   amount: z.number().positive("Amount must be positive"),
+  slippageBps: z
+    .number()
+    .int()
+    .min(1, "slippageBps must be at least 1")
+    .max(5000, "slippageBps must be at most 5000")
+    .default(100),
 });
 
 export type ExecuteOrderRequest = z.infer<typeof ExecuteOrderSchema>;
@@ -49,6 +55,7 @@ export interface OrderJobData {
   tokenIn: string;
   tokenOut: string;
   amount: number;
+  slippageBps: number;
 }
 
 // WebSocket Message Types

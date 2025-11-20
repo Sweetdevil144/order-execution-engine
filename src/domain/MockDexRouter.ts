@@ -27,8 +27,7 @@ export class MockDexRouter implements DexRouter {
   async getRaydiumQuote(
     order: BasicOrder
   ): Promise<DexQuote> {
-    // Simulate network delay
-    await this.delay(200);
+    await this.delay(10);
 
     const pair = `${order.tokenIn}-${order.tokenOut}`;
     const basePrice = this.BASE_PRICES[pair] || 1;
@@ -76,8 +75,7 @@ export class MockDexRouter implements DexRouter {
   async getMeteoraQuote(
     order: BasicOrder
   ): Promise<DexQuote> {
-    // Simulate network delay
-    await this.delay(200);
+    await this.delay(10);
 
     const pair = `${order.tokenIn}-${order.tokenOut}`;
     const basePrice = this.BASE_PRICES[pair] || 1;
@@ -129,8 +127,7 @@ export class MockDexRouter implements DexRouter {
 
     logger.info({ dex, orderId: order.id }, "Executing swap");
 
-    // Simulate transaction execution delay
-    await this.delay(2000);
+    await this.delay(200);
 
     const txHash = this.generateTxHash();
     const executionPrice =

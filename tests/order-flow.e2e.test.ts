@@ -95,7 +95,7 @@ describe("End-to-end order flow (HTTP + WebSocket)", () => {
             }
 
             if (
-              evt.status === OrderStatus.FILLED ||
+              evt.status === OrderStatus.CONFIRMED ||
               evt.status === OrderStatus.FAILED
             ) {
               finalStatus = evt.status;
@@ -122,7 +122,8 @@ describe("End-to-end order flow (HTTP + WebSocket)", () => {
     expect(stages).toContain("routing");
     expect(stages).toContain("building");
     expect(
-      finalStatus === OrderStatus.FILLED || finalStatus === OrderStatus.FAILED
+      finalStatus === OrderStatus.CONFIRMED ||
+        finalStatus === OrderStatus.FAILED
     ).toBe(true);
 
     const finalRes = await supertest(baseUrl)
@@ -130,10 +131,11 @@ describe("End-to-end order flow (HTTP + WebSocket)", () => {
       .expect(200);
 
     expect(
-      finalRes.body.status === "FILLED" || finalRes.body.status === "FAILED"
+      finalRes.body.status === "CONFIRMED" ||
+        finalRes.body.status === "FAILED"
     ).toBe(true);
 
-    if (finalStatus === OrderStatus.FILLED) {
+    if (finalStatus === OrderStatus.CONFIRMED) {
       expect(typeof finalTxHash).toBe("string");
     }
   });
@@ -184,7 +186,7 @@ describe("End-to-end order flow (HTTP + WebSocket)", () => {
                 if (stage && !stages.includes(stage)) stages.push(stage);
 
                 if (
-                  evt.status === OrderStatus.FILLED ||
+                  evt.status === OrderStatus.CONFIRMED ||
                   evt.status === OrderStatus.FAILED
                 ) {
                   finalStatus = evt.status;
@@ -215,7 +217,7 @@ describe("End-to-end order flow (HTTP + WebSocket)", () => {
     results.forEach(({ status, stages }) => {
       expect(stages).toContain("building");
       expect(
-        status === OrderStatus.FILLED || status === OrderStatus.FAILED
+        status === OrderStatus.CONFIRMED || status === OrderStatus.FAILED
       ).toBe(true);
     });
   });
