@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Order Execution Engine Demo</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
+        margin: 0;
+        padding: 16px;
+        background: #0f172a;
+        color: #e5e7eb;
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin-bottom: 0.5rem;
+      }
+      .card {
+        background: #020617;
+        border-radius: 8px;
+        padding: 16px;
+        border: 1px solid #1f2937;
+        max-width: 640px;
+      }
+      label {
+        display: block;
+        font-size: 0.85rem;
+        margin-bottom: 4px;
+        color: #9ca3af;
+      }
+      input,
+      select {
+        width: 100%;
+        padding: 6px 8px;
+        border-radius: 4px;
+        border: 1px solid #4b5563;
+        background: #020617;
+        color: #e5e7eb;
+        font-size: 0.9rem;
+        box-sizing: border-box;
+      }
+      input:focus,
+      select:focus {
+        outline: none;
+        border-color: #38bdf8;
+      }
+      button {
+        padding: 8px 14px;
+        border-radius: 4px;
+        border: none;
+        cursor: pointer;
+        font-size: 0.9rem;
+        font-weight: 500;
+      }
+      button.primary {
+        background: #38bdf8;
+        color: #020617;
+      }
+      button.primary:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      .field {
+        margin-bottom: 12px;
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        background: #111827;
+        border: 1px solid #1f2937;
+      }
+      .logs {
+        margin-top: 16px;
+        max-height: 260px;
+        overflow-y: auto;
+        font-size: 0.8rem;
+        background: #020617;
+        border-radius: 8px;
+        border: 1px solid #1f2937;
+        padding: 8px 10px;
+      }
+      .log-line {
+        padding: 2px 0;
+        border-bottom: 1px solid #111827;
+      }
+      .log-line:last-child {
+        border-bottom: none;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          "Liberation Mono", "Courier New", monospace;
+        font-size: 0.8rem;
+        background: #030712;
+        padding: 2px 4px;
+        border-radius: 3px;
+      }
+      .small-muted {
+        font-size: 0.75rem;
+        color: #6b7280;
+      }
+    </style>
+    <!-- React + ReactDOM + Babel from CDN for a lightweight demo -->
+    <script
+      crossorigin
+      src="https://unpkg.com/react@18/umd/react.development.js"
+    ></script>
+    <script
+      crossorigin
+      src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"
+    ></script>
+    <script
+      crossorigin
+      src="https://unpkg.com/@babel/standalone/babel.min.js"
+    ></script>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useState, useEffect, useRef } = React;
+
+      const DEFAULT_API_BASE = "http://localhost:3000";
+
+      function DemoApp() {
+        const [apiBase, setApiBase] = useState(DEFAULT_API_BASE);
+        const [tokenIn, setTokenIn] = useState("SOL");
+        const [tokenOut, setTokenOut] = useState("USDC");
+        const [amount, setAmount] = useState("0.1");
+        const [submitting, setSubmitting] = useState(false);
+        const [orderId, setOrderId] = useState("");
+        const [currentStage, setCurrentStage] = useState("");
+        const [currentStatus, setCurrentStatus] = useState("");
+        const [currentDex, setCurrentDex] = useState("");
+        const [txHash, setTxHash] = useState("");
+        const [error, setError] = useState("");
+        const [logs, setLogs] = useState([]);
+        const wsRef = useRef(null);
+
+        const pushLog = (msg) => {
+          setLogs((prev) => [...prev, { ts: new Date().toISOString(), msg }]);
+        };
+
+        const closeWs = () => {
+          if (wsRef.current) {
+            wsRef.current.close();
+            wsRef.current = null;
+          }
+        };
+
+        useEffect(() => {
+          return () => closeWs();
+        }, []);
+
+        const handleSubmit = async (e) => {
+          e.preventDefault();
+          closeWs();
+          setSubmitting(true);
+          setOrderId("");
+          setCurrentStage("");
+          setCurrentStatus("");
+          setCurrentDex("");
+          setTxHash("");
+          setError("");
+          setLogs([]);
+
+          try {
+            const body = {
+              tokenIn,
+              tokenOut,
+              amount: Number(amount),
+            };
+
+            pushLog(`POST /api/orders/execute -> ${JSON.stringify(body)}`);
+
+            const res = await fetch(
+              apiBase.replace(/\/$/, "") + "/api/orders/execute",
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify(body),
+              }
+            );
+
+            if (!res.ok) {
+              const text = await res.text();
+              throw new Error(`HTTP ${res.status}: ${text}`);
+            }
+
+            const json = await res.json();
+            const id = json.orderId;
+            setOrderId(id);
+            pushLog(`Order created: ${id}`);
+
+            const wsUrl =
+              (apiBase.startsWith("https") ? "wss" : "ws") +
+              "://" +
+              apiBase.replace(/^https?:\/\//, "").replace(/\/$/, "") +
+              `/api/orders/execute?orderId=${encodeURIComponent(id)}`;
+
+            pushLog(`Connecting WebSocket: ${wsUrl}`);
+
+            const ws = new WebSocket(wsUrl);
+            wsRef.current = ws;
+
+            ws.onopen = () => {
+              pushLog("WebSocket connected");
+            };
+
+            ws.onmessage = (event) => {
+              try {
+                const payload = JSON.parse(event.data);
+                if (payload.type === "connected") {
+                  pushLog(`WS: ${payload.data?.message || "connected"}`);
+                  return;
+                }
+                if (payload.type === "update") {
+                  const ev = payload.data || {};
+                  const stage = ev.data?.stage || "";
+                  const status = ev.status || "";
+                  const dex = ev.data?.dex || ev.data?.selectedDex || "";
+                  const hash = ev.data?.txHash || "";
+                  const errMsg = ev.data?.error || "";
+
+                  setCurrentStage(stage);
+                  setCurrentStatus(status);
+                  if (dex) setCurrentDex(dex);
+                  if (hash) setTxHash(hash);
+                  if (errMsg) setError(errMsg);
+
+                  pushLog(
+                    `WS update: stage=${stage || "-"} status=${
+                      status || "-"
+                    } dex=${dex || "-"} txHash=${hash || "-"}`
+                  );
+                }
+              } catch (err) {
+                pushLog(`WS parse error: ${String(err)}`);
+              }
+            };
+
+            ws.onerror = (evt) => {
+              pushLog("WebSocket error");
+            };
+
+            ws.onclose = () => {
+              pushLog("WebSocket closed");
+            };
+          } catch (err) {
+            console.error(err);
+            setError(String(err.message || err));
+            pushLog(`Error: ${String(err.message || err)}`);
+          } finally {
+            setSubmitting(false);
+          }
+        };
+
+        return (
+          <div>
+            <h1>Order Execution Engine Demo</h1>
+            <p className="small-muted">
+              Simple UI to send market orders to the backend and stream
+              status updates over WebSocket.
+            </p>
+            <div className="card" style={{ marginTop: 12 }}>
+              <form onSubmit={handleSubmit}>
+                <div className="field">
+                  <label>API Base URL</label>
+                  <input
+                    value={apiBase}
+                    onChange={(e) => setApiBase(e.target.value)}
+                    placeholder="http://localhost:3000"
+                  />
+                </div>
+                <div className="row">
+                  <div className="field">
+                    <label>Token In</label>
+                    <select
+                      value={tokenIn}
+                      onChange={(e) => setTokenIn(e.target.value)}
+                    >
+                      <option value="SOL">SOL</option>
+                      <option value="USDC">USDC</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Token Out</label>
+                    <select
+                      value={tokenOut}
+                      onChange={(e) => setTokenOut(e.target.value)}
+                    >
+                      <option value="USDC">USDC</option>
+                      <option value="SOL">SOL</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="field">
+                  <label>Amount</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.000001"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                  />
+                </div>
+                <button className="primary" type="submit" disabled={submitting}>
+                  {submitting ? "Submitting..." : "Submit Order"}
+                </button>
+              </form>
+
+              <div style={{ marginTop: 16 }}>
+                <div className="field">
+                  <label>Order ID</label>
+                  <div>
+                    {orderId || <span className="small-muted">None yet</span>}
+                  </div>
+                </div>
+                <div className="field">
+                  <label>Current Stage</label>
+                  <div className="status-pill">{currentStage || "—"}</div>
+                </div>
+                <div className="field">
+                  <label>Current Status (DB)</label>
+                  <div>
+                    {currentStatus || (
+                      <span className="small-muted">Unknown</span>
+                    )}
+                  </div>
+                </div>
+                <div className="field">
+                  <label>Selected DEX</label>
+                  <div>
+                    {currentDex || (
+                      <span className="small-muted">Not decided yet</span>
+                    )}
+                  </div>
+                </div>
+                <div className="field">
+                  <label>Transaction Hash</label>
+                  <div>
+                    {txHash ? (
+                      <code>{txHash}</code>
+                    ) : (
+                      <span className="small-muted">Not available yet</span>
+                    )}
+                  </div>
+                </div>
+                {error && (
+                  <div className="field">
+                    <label>Error</label>
+                    <div style={{ color: "#fca5a5" }}>{error}</div>
+                  </div>
+                )}
+              </div>
+
+              <div className="logs">
+                {logs.length === 0 ? (
+                  <div className="small-muted">Logs will appear here.</div>
+                ) : (
+                  logs.map((l, idx) => (
+                    <div key={idx} className="log-line">
+                      <span className="small-muted">{l.ts}</span> — {l.msg}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById("root")).render(<DemoApp />);
+    </script>
+  </body>
+</html>
