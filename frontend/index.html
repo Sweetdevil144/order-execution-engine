@@ -372,7 +372,10 @@
     <script type="text/babel">
       const { useState, useEffect, useRef } = React;
 
-      const DEFAULT_API_BASE = "http://localhost:3000";
+      // const DEFAULT_API_BASE = "http://localhost:3000";
+      const DEFAULT_API_BASE = window.location.hostname.endsWith("vercel.app")
+        ? "https://order-execution-engine-hbfq.onrender.com" // Render backend
+        : "http://localhost:3000"; // Local dev backend
 
       function useTheme() {
         const getInitial = () => {
@@ -738,9 +741,7 @@
                       {getLifecycleTimeStr() ? (
                         <span>{getLifecycleTimeStr()}</span>
                       ) : (
-                        <span className="small-muted">
-                          Not available yet
-                        </span>
+                        <span className="small-muted">Not available yet</span>
                       )}
                     </div>
                   </div>
