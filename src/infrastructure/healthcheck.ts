@@ -5,9 +5,9 @@ import { logger } from './logger';
 export async function warmExternalServices(): Promise<void> {
   try {
     await prisma.$queryRaw`SELECT 1`;
-    logger.info('Supabase/PostgreSQL ping successful');
+    logger.info('PostgreSQL ping successful');
   } catch (error) {
-    logger.warn({ error }, 'Supabase/PostgreSQL ping failed');
+    logger.warn({ error }, 'PostgreSQL ping failed');
   }
 
   try {

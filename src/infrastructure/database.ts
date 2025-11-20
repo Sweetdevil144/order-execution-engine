@@ -3,8 +3,20 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { logger } from './logger';
 
+const databaseUrl = process.env.DATABASE_URL;
+const needsSSL =
+  databaseUrl &&
+  !databaseUrl.includes('localhost') &&
+  !databaseUrl.includes('127.0.0.1') &&
+  !databaseUrl.includes('::1');
+
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: databaseUrl,
+  ssl: needsSSL
+    ? {
+        rejectUnauthorized: false,
+      }
+    : undefined,
 });
 const adapter = new PrismaPg(pool);
 

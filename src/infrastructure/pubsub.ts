@@ -3,15 +3,16 @@ import { config } from '../config/env';
 import { logger } from './logger';
 import { OrderUpdateEvent } from '../types/MockDexRouterTypes';
 
-const pubClient = new Redis({
+const redisOptions = {
   host: config.redis.host,
   port: config.redis.port,
-});
+  username: config.redis.username,
+  password: config.redis.password,
+};
 
-const subClient = new Redis({
-  host: config.redis.host,
-  port: config.redis.port,
-});
+const pubClient = new Redis(redisOptions);
+
+const subClient = new Redis(redisOptions);
 
 pubClient.on('error', (error) => {
   logger.error({ error }, 'Redis Pub client error');
