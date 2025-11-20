@@ -6,10 +6,13 @@ import { disconnectPubSub } from './infrastructure/pubsub';
 import { closeQueue } from './jobs/queue';
 import { createWorker } from './jobs/worker';
 import { logger } from './infrastructure/logger';
+import { warmExternalServices } from './infrastructure/healthcheck';
 
 async function start() {
   try {
     await connectDatabase();
+
+    await warmExternalServices();
 
     const app = await buildApp();
 

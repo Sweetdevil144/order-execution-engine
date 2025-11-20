@@ -1,7 +1,11 @@
 import { Keypair } from "@solana/web3.js";
-import secret from "/Users/abhinavpandey/.config/solana/devnet-wallet.json";
+import { config } from "./env";
 
 export const GetPrivateKey = (): Keypair => {
-    const keypair = Keypair.fromSecretKey(new Uint8Array(secret));
-    return keypair;
-}
+  const keypair = Keypair.fromSecretKey(
+    Uint8Array.from(
+      Uint8Array.from(JSON.parse(config.solanaConfigs.walletPrivateKey))
+    )
+  );
+  return keypair;
+};

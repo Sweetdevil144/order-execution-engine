@@ -7,6 +7,8 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   REDIS_HOST: z.string().default('localhost'),
   REDIS_PORT: z.string().transform(Number).default(6379),
+  REDIS_USERNAME: z.string().optional(),
+  REDIS_PASSWORD: z.string().optional(),
   PORT: z.string().transform(Number).default(3000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   EXECUTION_MODE: z.enum(['mock', 'devnet', 'mainnet']).default('devnet'),
@@ -34,6 +36,8 @@ export const config = {
   redis: {
     host: vars.data.REDIS_HOST,
     port: vars.data.REDIS_PORT,
+    username: vars.data.REDIS_USERNAME,
+    password: vars.data.REDIS_PASSWORD,
   },
   server: {
     port: vars.data.PORT,
@@ -48,5 +52,6 @@ export const config = {
     usdcMint: vars.data.USDC_MINT,
     wsolMint: vars.data.WSOL_MINT,
   },
+  executionMode: vars.data.EXECUTION_MODE,
   env: vars.data.NODE_ENV,
 };

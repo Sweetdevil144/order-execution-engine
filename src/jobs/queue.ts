@@ -1,7 +1,7 @@
 import { Queue } from 'bullmq';
 import { redis } from '../infrastructure/redis';
 import { logger } from '../infrastructure/logger';
-import { OrderJobData } from '../types';
+import { OrderJobData } from '../types/MockDexRouterTypes';
 
 export const executionQueue = new Queue<OrderJobData>('execution-queue', {
   connection: redis,

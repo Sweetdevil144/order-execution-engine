@@ -1,96 +1,139 @@
-import { Worker, Job } from 'bullmq';
-import { redis } from '../infrastructure/redis';
-import { logger } from '../infrastructure/logger';
-import { prisma, connectDatabase } from '../infrastructure/database';
-import { publishOrderUpdate } from '../infrastructure/pubsub';
-import { MockDexRouter } from '../domain/MockDexRouter';
-import { OrderJobData, OrderStatus } from '../types';
+import { Worker, Job } from "bullmq";
+import { redis } from "../infrastructure/redis";
+import { logger } from "../infrastructure/logger";
+import { prisma, connectDatabase } from "../infrastructure/database";
+import { publishOrderUpdate } from "../infrastructure/pubsub";
+import { MockDexRouter } from "../domain/MockDexRouter";
+import { RealDexRouter } from "../domain/DexRouter";
+import { DexRouter, selectBestDex } from "../domain/DexRouter";
+import { SolanaClient } from "../infrastructure/solana";
+import { config } from "../config/env";
+import { BasicOrder } from "../types/DexRouterTypes";
+import { OrderJobData, OrderStatus } from "../types/MockDexRouterTypes";
 
-const dexRouter = new MockDexRouter();
+let dexRouter: DexRouter;
+let solanaClient: SolanaClient | undefined;
+
+if (config.executionMode === "mock") {
+  dexRouter = new MockDexRouter();
+} else {
+  solanaClient = new SolanaClient();
+  dexRouter = new RealDexRouter(solanaClient);
+}
 
 /**
  * Process order execution jobs
  */
 async function processOrderJob(job: Job<OrderJobData>): Promise<void> {
-  const { orderId, tokenIn, tokenOut, amount } = job.data;
+  const { orderId, tokenIn, tokenOut, amount, slippageBps } = job.data;
 
-  logger.info({ orderId, jobId: job.id }, 'Processing order job');
+  logger.info({ orderId, jobId: job.id }, "Processing order job");
 
   try {
-    // Update status to ROUTING
-    await prisma.order.update({
-      where: { id: orderId },
-      data: { status: OrderStatus.ROUTING },
-    });
-    await publishOrderUpdate(orderId, OrderStatus.ROUTING);
-    logger.info({ orderId }, 'Order status updated to ROUTING');
+    const orderPayload: BasicOrder = {
+      id: orderId,
+      tokenIn,
+      tokenOut,
+      amount,
+      side: "sell",
+      slippageBps,
+      userWallet: config.solanaConfigs.walletAddress,
+    };
 
-    // Get quotes from both DEXs in parallel
-    const [raydiumQuote, meteoraQuote] = await Promise.all([
-      dexRouter.getRaydiumQuote(tokenIn, tokenOut, amount),
-      dexRouter.getMeteoraQuote(tokenIn, tokenOut, amount),
-    ]);
+    const quotesPromise = dexRouter.getQuotes(orderPayload);
 
-    const quotes = [raydiumQuote, meteoraQuote];
-    logger.info({ orderId, quotes }, 'Received quotes from DEXs');
+    const dbUpdateStatus = (async () => {
+      await prisma.order.update({
+        where: { id: orderId },
+        data: { status: OrderStatus.ROUTING },
+      });
+      await publishOrderUpdate(orderId, OrderStatus.ROUTING, {
+        stage: "routing",
+      });
+      logger.info({ orderId }, "Order status updated to ROUTING");
+    })();
 
-    // Select best price
-    const bestQuote = dexRouter.selectBestDex(quotes);
-    logger.info({ orderId, selectedDex: bestQuote.dex }, 'Selected best DEX');
+    const quotes = await quotesPromise;
+    logger.info({ orderId, quotes }, "Received quotes from DEXs");
 
-    // Update status to BUILDING
-    await prisma.order.update({
-      where: { id: orderId },
-      data: { status: OrderStatus.BUILDING },
-    });
-    await publishOrderUpdate(orderId, OrderStatus.BUILDING, {
-      quotes,
-      selectedDex: bestQuote.dex,
-    });
-    logger.info({ orderId }, 'Order status updated to BUILDING');
+    const decision = selectBestDex(orderPayload, quotes);
+    logger.info({ orderId, selectedDex: decision.dex }, "Selected best DEX");
 
-    // Execute swap
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-    });
+    const executionPromise = dexRouter.executeSwap(decision);
 
-    if (!order) {
-      throw new Error(`Order ${orderId} not found`);
-    }
+    const orderUpdateStatus = (async () => {
+      await prisma.order.update({
+        where: { id: orderId },
+        data: { status: OrderStatus.BUILDING },
+      });
+      await publishOrderUpdate(orderId, OrderStatus.BUILDING, {
+        quotes,
+        selectedDex: decision.dex,
+        stage: "building",
+      });
+      logger.info({ orderId }, "Order status updated to BUILDING");
+    })();
 
-    const txHash = await dexRouter.executeSwap(bestQuote.dex, {
-      id: order.id,
-      tokenIn: order.tokenIn,
-      tokenOut: order.tokenOut,
-      amount: order.amount,
-    });
+    const execution = await executionPromise;
 
-    // Update status to FILLED
+    await Promise.all([dbUpdateStatus, orderUpdateStatus]);
+
     await prisma.order.update({
       where: { id: orderId },
       data: {
-        status: OrderStatus.FILLED,
-        txHash,
-      },
+        status: OrderStatus.SUBMITTED,
+        selectedDex: execution.dex,
+        executionPrice: execution.executionPrice,
+        txHash: execution.txHash,
+        retryCount: job.attemptsMade,
+        failureReason: null,
+      } as any,
     });
-    await publishOrderUpdate(orderId, OrderStatus.FILLED, {
-      dex: bestQuote.dex,
-      txHash,
+
+    await publishOrderUpdate(orderId, OrderStatus.SUBMITTED, {
+      dex: execution.dex,
+      txHash: execution.txHash,
+      stage: "submitted",
     });
-    logger.info({ orderId, txHash }, 'Order executed successfully');
-  } catch (error) {
-    // Error handling: Update status to FAILED
-    logger.error({ error, orderId }, 'Order execution failed');
 
     await prisma.order.update({
       where: { id: orderId },
-      data: { status: OrderStatus.FAILED },
+      data: {
+        status: OrderStatus.CONFIRMED,
+      } as any,
     });
-    await publishOrderUpdate(orderId, OrderStatus.FAILED, {
-      error: error instanceof Error ? error.message : 'Unknown error',
+    await publishOrderUpdate(orderId, OrderStatus.CONFIRMED, {
+      dex: execution.dex,
+      txHash: execution.txHash,
+      stage: "confirmed",
     });
+    logger.info(
+      { orderId, txHash: execution.txHash },
+      "Order executed successfully"
+    );
+  } catch (error) {
+    logger.error({ error, orderId }, "Order execution failed");
 
-    throw error; // Re-throw to mark job as failed
+    const attempts = job.opts.attempts ?? 1;
+    const isFinalAttempt = job.attemptsMade >= attempts;
+    const message = error instanceof Error ? error.message : "Unknown error";
+
+    if (isFinalAttempt) {
+      await prisma.order.update({
+        where: { id: orderId },
+        data: {
+          status: OrderStatus.FAILED,
+          failureReason: message,
+          retryCount: job.attemptsMade,
+        } as any,
+      });
+      await publishOrderUpdate(orderId, OrderStatus.FAILED, {
+        error: message,
+        stage: "failed",
+      });
+    }
+
+    throw error;
   }
 }
 
@@ -98,31 +141,31 @@ async function processOrderJob(job: Job<OrderJobData>): Promise<void> {
  * Create and start the worker
  */
 export function createWorker(): Worker<OrderJobData> {
-  const worker = new Worker<OrderJobData>('execution-queue', processOrderJob, {
+  const worker = new Worker<OrderJobData>("execution-queue", processOrderJob, {
     connection: redis,
-    concurrency: 10, // Process up to 10 jobs concurrently
+    concurrency: 20,
     limiter: {
-      max: 100, // Max 100 jobs
-      duration: 60000, // Per 60 seconds (1 minute)
+      max: 500,
+      duration: 1000,
     },
   });
 
-  worker.on('completed', (job) => {
-    logger.info({ jobId: job.id, orderId: job.data.orderId }, 'Job completed');
+  worker.on("completed", (job) => {
+    logger.info({ jobId: job.id, orderId: job.data.orderId }, "Job completed");
   });
 
-  worker.on('failed', (job, error) => {
+  worker.on("failed", (job, error) => {
     logger.error(
       { jobId: job?.id, orderId: job?.data.orderId, error },
-      'Job failed'
+      "Job failed"
     );
   });
 
-  worker.on('error', (error) => {
-    logger.error({ error }, 'Worker error');
+  worker.on("error", (error) => {
+    logger.error({ error }, "Worker error");
   });
 
-  logger.info('Worker started successfully');
+  logger.info("Worker started successfully");
 
   return worker;
 }
@@ -137,15 +180,15 @@ async function main() {
 
     // Graceful shutdown
     const shutdown = async () => {
-      logger.info('Shutting down worker...');
+      logger.info("Shutting down worker...");
       await worker.close();
       process.exit(0);
     };
 
-    process.on('SIGTERM', shutdown);
-    process.on('SIGINT', shutdown);
+    process.on("SIGTERM", shutdown);
+    process.on("SIGINT", shutdown);
   } catch (error) {
-    logger.error({ error }, 'Failed to start worker');
+    logger.error({ error }, "Failed to start worker");
     process.exit(1);
   }
 }

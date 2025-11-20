@@ -10,7 +10,7 @@ import {
   OrderStatus,
   OrderUpdateEvent,
   WebSocketMessage,
-} from '../types';
+} from '../types/MockDexRouterTypes';
 
 export async function orderRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.route<{
@@ -27,6 +27,7 @@ export async function orderRoutes(fastify: FastifyInstance): Promise<void> {
           tokenIn: { type: 'string', minLength: 1 },
           tokenOut: { type: 'string', minLength: 1 },
           amount: { type: 'number', minimum: 0.000001 },
+          slippageBps: { type: 'number', minimum: 1, maximum: 5000 },
         },
       },
       response: {
@@ -41,7 +42,6 @@ export async function orderRoutes(fastify: FastifyInstance): Promise<void> {
     handler: async (request, reply) => {
       try {
         const validatedData = ExecuteOrderSchema.parse(request.body);
-
         logger.info({ body: validatedData }, 'Received order execution request');
 
         const order = await prisma.order.create({
@@ -50,6 +50,7 @@ export async function orderRoutes(fastify: FastifyInstance): Promise<void> {
             tokenIn: validatedData.tokenIn,
             tokenOut: validatedData.tokenOut,
             amount: validatedData.amount,
+            slippageBps: validatedData.slippageBps,
           },
         });
 
@@ -60,6 +61,7 @@ export async function orderRoutes(fastify: FastifyInstance): Promise<void> {
           tokenIn: order.tokenIn,
           tokenOut: order.tokenOut,
           amount: order.amount,
+          slippageBps: order.slippageBps,
         });
 
         return reply.code(200).send({ orderId: order.id });

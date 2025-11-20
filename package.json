@@ -6,9 +6,12 @@
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "tsc",
+    "postbuild": "npm run prisma:generate",
     "start": "node dist/index.js",
+    "start:worker": "node dist/jobs/worker.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "test": "jest",
     "test:watch": "jest --watch",
@@ -20,17 +23,19 @@
   "dependencies": {
     "@fastify/cors": "^11.1.0",
     "@fastify/websocket": "^11.2.0",
+    "@meteora-ag/dlmm": "^1.8.0",
+    "@meteora-ag/dynamic-amm-sdk": "^1.4.1",
+    "@meteora-ag/dynamic-bonding-curve-sdk": "^1.4.6",
     "@prisma/adapter-pg": "^7.0.0",
     "@prisma/client": "^7.0.0",
+    "@raydium-io/raydium-sdk-v2": "^0.2.30-alpha",
     "@solana/web3.js": "^1.98.4",
-    "@types/jest": "^30.0.0",
     "@types/node": "^24.10.1",
     "@types/supertest": "^6.0.3",
     "bullmq": "^5.63.2",
     "dotenv": "^17.2.3",
     "fastify": "^5.6.2",
     "ioredis": "^5.8.2",
-    "jest": "^30.2.0",
     "pg": "^8.16.3",
     "pino": "^10.1.0",
     "pino-pretty": "^13.1.2",
@@ -42,7 +47,13 @@
     "zod": "^4.1.12"
   },
   "devDependencies": {
+    "@jest/globals": "^30.2.0",
+    "@types/bn.js": "^5.2.0",
+    "@types/jest": "^30.0.0",
     "@types/pg": "^8.15.6",
-    "prisma": "^7.0.0"
+    "@types/ws": "^8.5.12",
+    "jest": "^30.2.0",
+    "prisma": "^7.0.0",
+    "ws": "^8.18.0"
   }
 }
