@@ -71,11 +71,11 @@ export class RealDexRouter implements DexRouter {
   async getQuotes(order: BasicOrder): Promise<DexQuote[]> {
     const tasks = [
       this.getRaydiumQuote(order).catch((err) => {
-        logger.error({ err, orderId: order.id }, "Raydium quote failed");
+        logger.error({ err, order: order }, "Raydium quote failed");
         return null;
       }),
       this.getMeteoraQuote(order).catch((err) => {
-        logger.error({ err, orderId: order.id }, "Meteora quote failed");
+        logger.error({ err, order: order }, "Meteora quote failed");
         return null;
       }),
     ];
