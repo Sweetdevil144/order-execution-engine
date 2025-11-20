@@ -107,6 +107,8 @@ export class RealDexRouter implements DexRouter {
           connection: this.solana.connection,
           cluster: config.solanaConfigs.cluster,
           blockhashCommitment: this.solana.commitment,
+          disableFeatureCheck: true,
+          disableLoadToken: true,
         });
 
         return {

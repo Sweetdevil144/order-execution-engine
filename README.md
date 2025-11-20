@@ -425,19 +425,19 @@ The application uses Pino for structured logging. In development, logs are forma
 
 ## Production Deployment
 
-1. Build the TypeScript code:
+- Build the TypeScript code:
 
 ```bash
 npm run build
 ```
 
-2. Start the server:
+- Start the server:
 
 ```bash
 npm start
 ```
 
-3. Run the worker as a separate process:
+- Run the worker as a separate process:
 
 ```bash
 node dist/jobs/worker.js
