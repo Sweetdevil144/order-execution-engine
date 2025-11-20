@@ -37,8 +37,14 @@ export async function publishOrderUpdate(
     timestamp: new Date().toISOString(),
   };
 
+  const safeStringify = (value: unknown) =>
+    JSON.stringify(
+      value,
+      (_key, v) => (typeof v === 'bigint' ? v.toString() : v)
+    );
+
   try {
-    await pubClient.publish(channel, JSON.stringify(event));
+    await pubClient.publish(channel, safeStringify(event));
     logger.debug({ channel, event }, 'Published order update');
   } catch (error) {
     logger.error({ error, channel, event }, 'Failed to publish order update');
