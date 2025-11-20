@@ -1,7 +1,7 @@
 import Redis from 'ioredis';
 import { config } from '../config/env';
 import { logger } from './logger';
-import { OrderUpdateEvent } from '../types';
+import { OrderUpdateEvent } from '../types/MockDexRouterTypes';
 
 const pubClient = new Redis({
   host: config.redis.host,

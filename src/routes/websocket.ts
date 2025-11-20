@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { subscribeToOrder } from '../infrastructure/pubsub';
 import { logger } from '../infrastructure/logger';
-import { WebSocketMessage, OrderUpdateEvent } from '../types';
+import { WebSocketMessage, OrderUpdateEvent } from '../types/MockDexRouterTypes';
 
 export async function websocketRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get<{

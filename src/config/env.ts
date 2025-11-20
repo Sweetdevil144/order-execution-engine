@@ -48,5 +48,6 @@ export const config = {
     usdcMint: vars.data.USDC_MINT,
     wsolMint: vars.data.WSOL_MINT,
   },
+  executionMode: vars.data.EXECUTION_MODE,
   env: vars.data.NODE_ENV,
 };

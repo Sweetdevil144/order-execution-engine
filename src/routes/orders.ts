@@ -10,7 +10,7 @@ import {
   OrderStatus,
   OrderUpdateEvent,
   WebSocketMessage,
-} from '../types';
+} from '../types/MockDexRouterTypes';
 
 export async function orderRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.route<{
