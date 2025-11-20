@@ -2,6 +2,11 @@
 
 A backend system for a Solana order execution engine that can either simulate or actually execute swaps on devnet. It checks prices across Raydium and Meteora, routes to the best price, and executes trades while streaming status updates to clients via WebSockets.
 
+## Deployment URIs
+
+- **Backend** : Backend is Fastify + TS. Deployment Link : <https://order-execution-engine-hbfq.onrender.com>
+- **Frontend** : Simple React + HTML Template for minimal Frontend Interpretation : <https://eterna-trade.vercel.app/>
+
 ## Tech Stack
 
 - **Runtime:** Node.js (LTS)
@@ -51,7 +56,7 @@ order-execution-engine/
 │   ├── app.ts           # Fastify app setup
 │   └── index.ts         # Entry point
 ├── tests/               # Integration tests
-├── prisma/              # Database schema
+├── prisma/              # Database schema & Migrations Manager
 ├── docker-compose.yml   # PostgreSQL and Redis
 ├── package.json
 └── tsconfig.json
