@@ -286,9 +286,9 @@ This engine currently implements a **market order** flow: orders are executed im
 
 ### Concurrency, queue, and retries
 
-- I used **BullMQ + Redis** to meet the concurrent processing requirements:
-  - Worker concurrency is set to **10**, so up to 10 orders can be processed in parallel.
-  - The queue limiter is configured for **100 jobs per minute**, which matches the assignment’s throughput requirement.
+- I used **BullMQ + Redis** to meet concurrent processing requirements:
+  - Worker concurrency is set to **20**, so up to 20 orders can be processed in parallel.
+  - The queue limiter is configured for **500 jobs per second**, which is comfortably above the assignment’s “10 concurrent / 100 orders per minute” target while still being safe for local/devnet use.
 - Each job has:
   - Up to **3 attempts** with **exponential backoff**, which helps absorb transient Solana RPC / network issues on devnet.
   - Errors are surfaced back into the worker, which decides whether to let BullMQ retry or to mark the order as permanently failed.
@@ -341,13 +341,23 @@ This engine currently implements a **market order** flow: orders are executed im
 
 ### Testing and Postman/Insomnia usage
 
-- To Be Implemented soon
+- I wrote Jest tests that cover the core areas the assignment cares about:
+  - **Routing logic and mock DEX behaviour** (`routing.test.ts`): I verify that `selectBestDex` picks the cheapest quote and that `MockDexRouter` returns quotes for both Raydium and Meteora and can execute a swap end-to-end.
+  - **Queue behaviour and retries** (`queue-behaviour.test.ts`): I assert that the execution queue is configured with 3 attempts and exponential backoff and that `addOrderJob` forwards the `jobId` and surfaces errors.
+  - **Worker configuration** (`worker-config.test.ts`): I assert that the worker is created with concurrency 20 and a BullMQ limiter of 500 jobs per second.
+  - **End-to-end order flow** (`order-flow.e2e.test.ts`): I spin up the Fastify app and worker, submit real HTTP orders, and assert that WebSocket clients see the expected lifecycle stages and terminal states.
+- To exercise the API manually with Postman or Insomnia, I:
+  - Configure the base URL (e.g. `http://localhost:3000`).
+  - Create requests for:
+    - `POST /api/orders/execute` (JSON body with `tokenIn`, `tokenOut`, `amount`, `slippageBps`).
+    - `GET /api/orders/:orderId` to fetch the final status.
+  - Use the WebSocket client in Postman/Insomnia (or the React demo frontend) to connect to `ws://localhost:3000/api/orders/execute?orderId={id}` and watch the order lifecycle messages.
 
 ## Execution Modes and Core Data Structures
 
 ### Execution modes
 
-- **mock** (`EXECUTION_MODE=mock`): uses `MockDexRouter` to simulate quotes and swaps with realistic delays and small price differences between Raydium and Meteora.
+- **mock** (`EXECUTION_MODE=mock`): uses `MockDexRouter` to simulate quotes and swaps with realistic delays, small price differences, and randomized fees between Raydium and Meteora so the router is not biased toward a single DEX.
 - **devnet** (`EXECUTION_MODE=devnet`): uses `DexRouter` to fetch real quotes from Raydium/Meteora devnet pools and execute actual swaps using the configured Solana devnet wallet.
 
 In both modes, the worker operates on the same order/job types and WebSocket message shapes.
@@ -463,10 +473,10 @@ node dist/jobs/worker.js
 
 ## Performance
 
-- **Worker Concurrency:** 10 concurrent jobs
-- **Rate Limiting:** 100 jobs per minute
-- **Quote Delay:** 200ms per DEX (simulated)
-- **Swap Execution:** 2s delay (simulated)
+- **Worker Concurrency:** 20 concurrent jobs
+- **Rate Limiting:** 500 jobs per second
+- **Quote Delay:** ~10ms per DEX in mock mode (simulated)
+- **Swap Execution:** ~200ms delay in mock mode (simulated)
 
 ## License
 

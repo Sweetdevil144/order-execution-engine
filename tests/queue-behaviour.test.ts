@@ -61,6 +61,7 @@ describe("queue behaviour and configuration", () => {
       tokenIn: "SOL",
       tokenOut: "USDC",
       amount: 1,
+      slippageBps: 150,
     };
 
     await addOrderJob(payload);

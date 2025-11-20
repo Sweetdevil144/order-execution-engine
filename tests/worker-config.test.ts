@@ -24,10 +24,10 @@ describe("worker configuration", () => {
 
     const worker = createWorker() as any;
     expect(worker).toBeDefined();
-    expect(capturedOpts.concurrency).toBe(10);
+    expect(capturedOpts.concurrency).toBe(20);
     expect(capturedOpts.limiter).toEqual({
-      max: 100,
-      duration: 60000,
+      max: 500,
+      duration: 1000,
     });
   });
 });

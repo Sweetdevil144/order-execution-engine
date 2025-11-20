@@ -40,7 +40,9 @@ export class MockDexRouter implements DexRouter {
       order,
       price
     );
-    const feeAmountBaseUnits = (amountInBaseUnits * BigInt(25)) / BigInt(10000);
+    const feeBps = 25 + Math.floor(Math.random() * 11) - 5;
+    const feeAmountBaseUnits =
+      (amountInBaseUnits * BigInt(feeBps)) / BigInt(10000);
     const totalCostBaseUnits = amountInBaseUnits + feeAmountBaseUnits;
 
     logger.debug(
@@ -88,7 +90,9 @@ export class MockDexRouter implements DexRouter {
       order,
       price
     );
-    const feeAmountBaseUnits = (amountInBaseUnits * BigInt(30)) / BigInt(10000);
+    const feeBps = 25 + Math.floor(Math.random() * 11) - 5;
+    const feeAmountBaseUnits =
+      (amountInBaseUnits * BigInt(feeBps)) / BigInt(10000);
     const totalCostBaseUnits = amountInBaseUnits + feeAmountBaseUnits;
 
     logger.debug(
