@@ -6,6 +6,7 @@ A backend system for a Solana order execution engine that can either simulate or
 
 - **Backend** : Backend is Fastify + TS. Deployment Link : <https://order-execution-engine-hbfq.onrender.com>
 - **Frontend** : Simple React + HTML Template for minimal Frontend Interpretation : <https://eterna-trade.vercel.app/>
+- **Explore Solana Wallet Activity here** : <https://solscan.io/account/9ZayfaVkH6afggDSQhQAiW4SHQNaeUohxKqpb2dk1qV4?cluster=devnet>
 
 ## Tech Stack
 
@@ -244,16 +245,24 @@ For the demo, there is a minimal React UI in `frontend/index.html`:
   - `tokenIn` / `tokenOut` (e.g. `SOL` → `USDC`).
   - `amount`.
   - `slippageBps` (basis points, e.g. `100` = 1%).
-- It:
-  - Calls `POST /api/orders/execute`.
-  - Opens a WebSocket connection to `/api/orders/execute?orderId={id}`.
-  - Streams and displays lifecycle events: stage, DB status, selected DEX, error (if any), and final `txHash`.
+- It also lets you choose:
+  - **Concurrent Orders** (1–5): the number of orders to submit in a single batch.
+- For each batch submission, the UI:
+  - Calls `POST /api/orders/execute` once per order (in parallel).
+  - Opens a dedicated WebSocket connection for each order to `/api/orders/execute?orderId={id}`.
+  - Renders **one Execution Status box per order**, each with its own:
+    - lifecycle events (stage + DB status),
+    - selected DEX,
+    - error (if any),
+    - final `txHash`,
+    - and a per-order HTTP + WebSocket log stream.
 
 To use it:
 
 1. Start the backend (`npm run dev`) and the worker (`node dist/jobs/worker.js` after `npm run build`).
 2. Open `frontend/index.html` directly in your browser (or serve it with any static file server).
-3. Submit a few orders and watch the live logs and final transaction hashes.
+3. Try a **single order** run (`Concurrent Orders = 1`) and watch the live logs and final transaction hash.
+4. Then try a **multi-order batch** (e.g. `Concurrent Orders = 3–5`) to see multiple Execution Status boxes updating in parallel, each wired to its own WebSocket connection.
 
 ## Order Type Choice
 

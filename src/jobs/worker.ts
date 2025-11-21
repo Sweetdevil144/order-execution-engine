@@ -30,13 +30,24 @@ async function processOrderJob(job: Job<OrderJobData>): Promise<void> {
   logger.info({ orderId, jobId: job.id }, "Processing order job");
 
   try {
+    const baseSlippageBps = slippageBps || 100;
+    const normalizedBaseSlippageBps = Math.min(
+      Math.max(baseSlippageBps, 50),
+      500
+    );
+    const attemptIndex = job.attemptsMade + 1;
+    const effectiveSlippageBps = Math.min(
+      normalizedBaseSlippageBps * attemptIndex,
+      500
+    );
+
     const orderPayload: BasicOrder = {
       id: orderId,
       tokenIn,
       tokenOut,
       amount,
       side: "sell",
-      slippageBps,
+      slippageBps: effectiveSlippageBps,
       userWallet: config.solanaConfigs.walletAddress,
     };
 

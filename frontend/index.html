@@ -351,6 +351,43 @@
         font-size: 0.8rem;
         color: #f97373;
       }
+
+      .exec-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+      }
+
+      .exec-card {
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        padding: 10px 10px 8px;
+        background: #050505;
+      }
+
+      [data-theme="light"] .exec-card {
+        background: #f9fafb;
+      }
+
+      .exec-card-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-bottom: 6px;
+        gap: 8px;
+      }
+
+      .exec-card-title {
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+      }
+
+      .exec-card-subtitle {
+        font-size: 0.72rem;
+        color: var(--muted);
+        margin-top: 2px;
+      }
     </style>
     <!-- React + ReactDOM + Babel from CDN for a lightweight demo -->
     <script
@@ -372,10 +409,9 @@
     <script type="text/babel">
       const { useState, useEffect, useRef } = React;
 
-      // const DEFAULT_API_BASE = "http://localhost:3000";
       const DEFAULT_API_BASE = window.location.hostname.endsWith("vercel.app")
-        ? "https://order-execution-engine-hbfq.onrender.com" // Render backend
-        : "http://localhost:3000"; // Local dev backend
+        ? "https://order-execution-engine-hbfq.onrender.com"
+        : "http://localhost:3000";
 
       function useTheme() {
         const getInitial = () => {
@@ -405,64 +441,57 @@
         const [tokenOut, setTokenOut] = useState("USDC");
         const [amount, setAmount] = useState("0.1");
         const [slippageBps, setSlippageBps] = useState("100");
+        const [concurrency, setConcurrency] = useState("1");
         const [submitting, setSubmitting] = useState(false);
-        const [orderId, setOrderId] = useState("");
-        const [currentStage, setCurrentStage] = useState("");
-        const [currentStatus, setCurrentStatus] = useState("");
-        const [currentDex, setCurrentDex] = useState("");
-        const [txHash, setTxHash] = useState("");
-        const [error, setError] = useState("");
-        const [logs, setLogs] = useState([]);
-        const wsRef = useRef(null);
+        const [orders, setOrders] = useState([]);
+        const socketsRef = useRef({});
         const [theme, setTheme] = useTheme();
 
-        // Timing State
-        const [orderStartTime, setOrderStartTime] = useState(null);
-        const [orderEndTime, setOrderEndTime] = useState(null);
-
-        const pushLog = (msg) => {
-          setLogs((prev) => [...prev, { ts: new Date().toISOString(), msg }]);
-        };
-
-        const closeWs = () => {
-          if (wsRef.current) {
-            wsRef.current.close();
-            wsRef.current = null;
-          }
+        const closeAllSockets = () => {
+          const sockets = socketsRef.current || {};
+          Object.keys(sockets).forEach((key) => {
+            try {
+              sockets[key].close();
+            } catch (e) {}
+          });
+          socketsRef.current = {};
         };
 
         useEffect(() => {
-          return () => closeWs();
+          return () => closeAllSockets();
         }, []);
 
-        const handleSubmit = async (e) => {
-          e.preventDefault();
-          closeWs();
-          setSubmitting(true);
-          setOrderId("");
-          setCurrentStage("");
-          setCurrentStatus("");
-          setCurrentDex("");
-          setTxHash("");
-          setError("");
-          setLogs([]);
-          setOrderStartTime(null);
-          setOrderEndTime(null);
+        const updateOrder = (localId, fn) => {
+          setOrders((prev) =>
+            prev.map((order) =>
+              order.localId === localId ? fn(order) : order
+            )
+          );
+        };
+
+        const appendLog = (localId, msg) => {
+          const ts = new Date().toISOString();
+          updateOrder(localId, (order) => ({
+            ...order,
+            logs: [...order.logs, { ts, msg }],
+          }));
+        };
+
+        const startOrder = async (localId, body) => {
+          updateOrder(localId, (order) => ({
+            ...order,
+            error: "",
+            logs: [],
+            orderStartTime: Date.now(),
+            orderEndTime: null,
+          }));
+
+          appendLog(
+            localId,
+            `POST /api/orders/execute -> ${JSON.stringify(body)}`
+          );
 
           try {
-            const body = {
-              tokenIn,
-              tokenOut,
-              amount: Number(amount),
-              slippageBps: Number(slippageBps) || 100,
-            };
-
-            // Set order start time
-            const startTime = Date.now();
-            setOrderStartTime(startTime);
-
-            pushLog(`POST /api/orders/execute -> ${JSON.stringify(body)}`);
-
             const res = await fetch(
               apiBase.replace(/\/$/, "") + "/api/orders/execute",
               {
@@ -481,8 +510,12 @@
 
             const json = await res.json();
             const id = json.orderId;
-            setOrderId(id);
-            pushLog(`Order created: ${id}`);
+
+            updateOrder(localId, (order) => ({
+              ...order,
+              orderId: id,
+            }));
+            appendLog(localId, `Order created: ${id}`);
 
             const wsUrl =
               (apiBase.startsWith("https") ? "wss" : "ws") +
@@ -490,20 +523,23 @@
               apiBase.replace(/^https?:\/\//, "").replace(/\/$/, "") +
               `/api/orders/execute?orderId=${encodeURIComponent(id)}`;
 
-            pushLog(`Connecting WebSocket: ${wsUrl}`);
+            appendLog(localId, `Connecting WebSocket: ${wsUrl}`);
 
             const ws = new WebSocket(wsUrl);
-            wsRef.current = ws;
+            socketsRef.current[localId] = ws;
 
             ws.onopen = () => {
-              pushLog("WebSocket connected");
+              appendLog(localId, "WebSocket connected");
             };
 
             ws.onmessage = (event) => {
               try {
                 const payload = JSON.parse(event.data);
                 if (payload.type === "connected") {
-                  pushLog(payload.data?.message || "WS connected");
+                  appendLog(
+                    localId,
+                    payload.data?.message || "WS connected"
+                  );
                   return;
                 }
                 if (payload.type === "update") {
@@ -514,67 +550,107 @@
                   const hash = ev.data?.txHash || "";
                   const errMsg = ev.data?.error || "";
 
-                  setCurrentStage(stage);
-                  setCurrentStatus(status);
-                  if (dex) setCurrentDex(dex);
-                  if (hash) setTxHash(hash);
-                  if (errMsg) setError(errMsg);
+                  updateOrder(localId, (order) => {
+                    const isTerminal =
+                      status === "CONFIRMED" ||
+                      status === "FILLED" ||
+                      status === "FAILED";
 
-                  pushLog(
+                    return {
+                      ...order,
+                      stage,
+                      status,
+                      dex: dex || order.dex,
+                      txHash: hash || order.txHash,
+                      error: errMsg || order.error,
+                      orderEndTime:
+                        isTerminal && !order.orderEndTime
+                          ? Date.now()
+                          : order.orderEndTime,
+                    };
+                  });
+
+                  appendLog(
+                    localId,
                     `WS update: stage=${stage || "-"} status=${
                       status || "-"
                     } dex=${dex || "-"} txHash=${hash || "-"}`
                   );
-
-                  // If order in terminal state, set end time (only once)
-                  const isTerminal =
-                    status === "CONFIRMED" ||
-                    status === "FILLED" ||
-                    status === "FAILED";
-                  if (isTerminal && !orderEndTime) {
-                    setOrderEndTime(Date.now());
-                  }
                 }
               } catch (err) {
-                pushLog(`WS parse error: ${String(err)}`);
+                appendLog(localId, `WS parse error: ${String(err)}`);
               }
             };
 
             ws.onerror = () => {
-              pushLog("WebSocket error");
+              appendLog(localId, "WebSocket error");
             };
 
             ws.onclose = () => {
-              pushLog("WebSocket closed");
+              appendLog(localId, "WebSocket closed");
+              delete socketsRef.current[localId];
             };
           } catch (err) {
             console.error(err);
-            setError(String(err.message || err));
-            pushLog(`Error: ${String(err.message || err)}`);
+            updateOrder(localId, (order) => ({
+              ...order,
+              error: String(err.message || err),
+            }));
+            appendLog(localId, `Error: ${String(err.message || err)}`);
+          }
+        };
+
+        const handleSubmit = async (e) => {
+          e.preventDefault();
+          closeAllSockets();
+          setSubmitting(true);
+
+          const count = Math.min(
+            Math.max(parseInt(concurrency || "1", 10) || 1, 1),
+            5
+          );
+
+          const initialOrders = Array.from({ length: count }, (_, idx) => ({
+            localId: idx,
+            orderId: "",
+            stage: "",
+            status: "",
+            dex: "",
+            txHash: "",
+            error: "",
+            logs: [],
+            orderStartTime: null,
+            orderEndTime: null,
+          }));
+
+          setOrders(initialOrders);
+
+          const body = {
+            tokenIn,
+            tokenOut,
+            amount: Number(amount),
+            slippageBps: Number(slippageBps) || 100,
+          };
+
+          try {
+            const tasks = [];
+            for (let i = 0; i < count; i++) {
+              tasks.push(startOrder(i, body));
+            }
+            await Promise.all(tasks);
           } finally {
             setSubmitting(false);
           }
         };
 
-        // Helper to format elapsed duration as `1.6s` or `850ms`
-        const getLifecycleTimeStr = () => {
-          if (!orderStartTime || !orderEndTime) return null;
-          const elapsed = orderEndTime - orderStartTime;
+        const getLifecycleTimeStr = (order) => {
+          if (!order.orderStartTime || !order.orderEndTime) return null;
+          const elapsed = order.orderEndTime - order.orderStartTime;
           if (elapsed > 1000) {
             return (elapsed / 1000).toFixed(2) + "s";
           }
           return elapsed + "ms";
         };
-
-        const statusPillClass = [
-          "status-pill",
-          currentStatus === "FAILED" ? "failed" : "",
-          currentStatus === "FILLED" || currentStatus === "CONFIRMED"
-            ? "confirmed"
-            : "",
-        ]
-          .filter(Boolean)
-          .join(" ");
 
         const toggleTheme = () => {
           setTheme(theme === "dark" ? "light" : "dark");
@@ -668,12 +744,26 @@
                         100 bps = 1% max price movement allowed.
                       </div>
                     </div>
+                    <div className="field">
+                      <label>Concurrent Orders</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="5"
+                        step="1"
+                        value={concurrency}
+                        onChange={(e) => setConcurrency(e.target.value)}
+                      />
+                      <div className="small-muted">
+                        Submit between 1 and 5 orders in a single run.
+                      </div>
+                    </div>
                     <button
                       className="btn-primary"
                       type="submit"
                       disabled={submitting}
                     >
-                      {submitting ? "Submitting..." : "Submit Order"}
+                      {submitting ? "Submitting..." : "Submit Orders"}
                     </button>
                   </form>
                 </section>
@@ -683,93 +773,132 @@
                     <div>
                       <div className="panel-title">Execution Status</div>
                       <div className="panel-subtitle">
-                        Follow the lifecycle and routing decisions.
+                        Follow lifecycle and routing for each order.
                       </div>
                     </div>
                   </div>
+                  {orders.length === 0 ? (
+                    <div className="small-muted">
+                      Submit an order batch to see execution details.
+                    </div>
+                  ) : (
+                    <div className="exec-grid">
+                      {orders.map((order, index) => {
+                        const statusPillClass = [
+                          "status-pill",
+                          order.status === "FAILED" ? "failed" : "",
+                          order.status === "FILLED" ||
+                          order.status === "CONFIRMED"
+                            ? "confirmed"
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ");
 
-                  <div className="field">
-                    <label>Order ID</label>
-                    <div className="meta-value">
-                      {orderId || <span className="small-muted">None yet</span>}
-                    </div>
-                  </div>
+                        const timeStr = getLifecycleTimeStr(order);
 
-                  <div className="meta-grid">
-                    <div className="field">
-                      <div className="meta-label">Current Stage</div>
-                      <div className={statusPillClass}>
-                        <span className="status-dot" />
-                        <span>{currentStage || "—"}</span>
-                      </div>
-                    </div>
-                    <div className="field">
-                      <div className="meta-label">DB Status</div>
-                      <div className="meta-value">
-                        {currentStatus || (
-                          <span className="small-muted">Unknown</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                        return (
+                          <div key={order.localId} className="exec-card">
+                            <div className="exec-card-header">
+                              <div>
+                                <div className="exec-card-title">
+                                  Order #{index + 1}
+                                </div>
+                                <div className="exec-card-subtitle">
+                                  {order.orderId || "Pending creation"}
+                                </div>
+                              </div>
+                              <div className={statusPillClass}>
+                                <span className="status-dot" />
+                                <span>{order.stage || "—"}</span>
+                              </div>
+                            </div>
 
-                  <div className="meta-grid">
-                    <div className="field">
-                      <div className="meta-label">Selected DEX</div>
-                      <div className="meta-value">
-                        {currentDex || (
-                          <span className="small-muted">Not decided yet</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="field">
-                      <div className="meta-label">Transaction Hash</div>
-                      <div className="meta-value">
-                        {txHash ? (
-                          <code>{txHash}</code>
-                        ) : (
-                          <span className="small-muted">Not available yet</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                            <div className="meta-grid">
+                              <div className="field">
+                                <div className="meta-label">DB Status</div>
+                                <div className="meta-value">
+                                  {order.status || (
+                                    <span className="small-muted">
+                                      Unknown
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="field">
+                                <div className="meta-label">Selected DEX</div>
+                                <div className="meta-value">
+                                  {order.dex || (
+                                    <span className="small-muted">
+                                      Not decided yet
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
 
-                  {/* Time Consumed Area */}
-                  <div className="field">
-                    <div className="meta-label">Time Consumed</div>
-                    <div className="meta-value">
-                      {getLifecycleTimeStr() ? (
-                        <span>{getLifecycleTimeStr()}</span>
-                      ) : (
-                        <span className="small-muted">Not available yet</span>
-                      )}
-                    </div>
-                  </div>
+                            <div className="meta-grid">
+                              <div className="field">
+                                <div className="meta-label">
+                                  Transaction Hash
+                                </div>
+                                <div className="meta-value">
+                                  {order.txHash ? (
+                                    <code>{order.txHash}</code>
+                                  ) : (
+                                    <span className="small-muted">
+                                      Not available yet
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="field">
+                                <div className="meta-label">Time Consumed</div>
+                                <div className="meta-value">
+                                  {timeStr ? (
+                                    <span>{timeStr}</span>
+                                  ) : (
+                                    <span className="small-muted">
+                                      Not available yet
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
 
-                  {error && (
-                    <div className="field">
-                      <div className="meta-label">Error</div>
-                      <div className="error-text">{error}</div>
+                            {order.error && (
+                              <div className="field">
+                                <div className="meta-label">Error</div>
+                                <div className="error-text">
+                                  {order.error}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="field" style={{ marginTop: 8 }}>
+                              <div className="meta-label">Event Stream</div>
+                              <div className="logs">
+                                {order.logs.length === 0 ? (
+                                  <div className="small-muted">
+                                    HTTP + WebSocket logs will appear here.
+                                  </div>
+                                ) : (
+                                  order.logs.map((l, idx) => (
+                                    <div key={idx} className="log-line">
+                                      <span className="small-muted">
+                                        {l.ts}
+                                      </span>{" "}
+                                      — {l.msg}
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
-
-                  <div className="field" style={{ marginTop: 10 }}>
-                    <div className="meta-label">Event Stream</div>
-                    <div className="logs">
-                      {logs.length === 0 ? (
-                        <div className="small-muted">
-                          HTTP + WebSocket logs will appear here.
-                        </div>
-                      ) : (
-                        logs.map((l, idx) => (
-                          <div key={idx} className="log-line">
-                            <span className="small-muted">{l.ts}</span> —{" "}
-                            {l.msg}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
                 </section>
               </div>
             </div>

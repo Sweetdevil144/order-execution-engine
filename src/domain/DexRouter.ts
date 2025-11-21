@@ -204,11 +204,16 @@ export class RealDexRouter implements DexRouter {
     const amountInBaseUnits = this.toBaseUnits(order.amount, inDecimals);
     const amountIn = new BN(amountInBaseUnits.toString());
 
-    const slippagePercent = order.slippageBps / 100;
+    const rawSlippageBps = order.slippageBps || 100;
+    const clampedSlippageBps = Math.min(
+      Math.max(rawSlippageBps, 50),
+      500
+    );
+    const slippageFraction = clampedSlippageBps / 10_000;
     const quote = ctx.sdk.getSwapQuote(
       tokenInMint as any,
       amountIn,
-      slippagePercent
+      slippageFraction
     );
 
     const amountOutBaseUnits = BigInt(quote.swapOutAmount.toString());
@@ -315,10 +320,16 @@ export class RealDexRouter implements DexRouter {
 
     const { tokenInMint } = this.mapTokens(order.tokenIn, order.tokenOut);
 
-    const raw = (bestQuote.raw || {}) as Partial<MeteoraRawQuote>;
+    const baseSlippageBps = order.slippageBps || 100;
+    const execSlippageBps = Math.min(
+      Math.max(baseSlippageBps, 50),
+      500
+    );
 
-    const minOut =
-      raw.minSwapOutAmount ?? new BN(bestQuote.expectedOutBaseUnits.toString());
+    const minOutBaseUnits =
+      (bestQuote.expectedOutBaseUnits *
+        BigInt(10_000 - execSlippageBps)) / BigInt(10_000);
+    const minOut = new BN(minOutBaseUnits.toString());
 
     const amountIn = new BN(bestQuote.amountInBaseUnits.toString());
 
